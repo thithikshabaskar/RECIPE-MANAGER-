@@ -1,0 +1,878 @@
+// Save this as RecipeManagerApp.java
+import javax.swing.*;
+import javax.swing.event.*;
+import javax.swing.filechooser.FileNameExtensionFilter;
+import java.awt.*;
+import java.awt.event.*;
+import java.io.*;
+import java.util.*;
+import javax.imageio.ImageIO;
+import java.awt.image.BufferedImage;
+
+/**
+ * RecipeManagerApp.java
+ * Single-file Recipe Manager with:
+ * - Login/Register
+ * - Profile (picture + details)
+ * - Recipes per user (add/edit/delete/view/search)
+ * - Categories
+ * - Settings
+ *
+ * Files created/used:
+ * - users.txt          (username,password,displayName,email,fullName,dob)
+ * - recipes.txt        (owner|name|category|ingredients|instructions)
+ * - categories.txt     (one per line)
+ * - profiles/          (images saved as <username>.jpg)
+ * - profile_<username>.txt (profile details)
+ * - settings.txt       (preferences)
+ */
+public class RecipeManagerApp extends JFrame {
+    // Panels
+    private JPanel loginPanel, registerPanel, mainPanel;
+
+    // Login/Register controls
+    private JTextField loginUserField;
+    private JPasswordField loginPassField;
+    private JTextField regUserField, regDisplayField, regEmailField, regFullNameField, regDobField;
+    private JPasswordField regPassField;
+
+    // Main UI controls
+    private DefaultListModel<String> listModel;
+    private JList<String> recipeJList;
+    private JTextField liveSearchField;
+    private JTextField nameField;
+    private JComboBox<String> categoryCombo;
+    private JTextArea ingredientsArea, instructionsArea;
+
+    // Data
+    private Map<String, String[]> users = new LinkedHashMap<>(); // username -> {password,displayName,email,fullName,dob}
+    private Map<String, String[]> currentRecipes = new LinkedHashMap<>(); // recipeName -> {category,ingredients,instructions}
+    private java.util.List<String> categories = new ArrayList<>();
+
+    private String currentUser = null;
+    private String currentDisplayName = null;
+
+    // Files & folders
+    private static final String USERS_FILE = "users.txt";
+    private static final String RECIPES_FILE = "recipes.txt";
+    private static final String CATEGORIES_FILE = "categories.txt";
+    private static final String PROFILES_DIR = "profiles";
+    private static final String SETTINGS_FILE = "settings.txt";
+
+    // Settings
+    private boolean confirmDialogs = true;
+    private String theme = "Light";
+    private int fontSize = 12;
+    private Color customBg = null;
+
+    public RecipeManagerApp() {
+        super("Recipe Manager");
+        setDefaultCloseOperation(EXIT_ON_CLOSE);
+        setLayout(new CardLayout());
+        setMinimumSize(new Dimension(1000, 700));
+
+        // Ensure profiles dir exists
+        new File(PROFILES_DIR).mkdirs();
+
+        loadSettings();
+        loadUsers();
+        loadCategories();
+
+        loginPanel = buildLoginPanel();
+        registerPanel = buildRegisterPanel();
+        mainPanel = buildMainPanel();
+
+        add(loginPanel, "LOGIN");
+        add(registerPanel, "REGISTER");
+        add(mainPanel, "MAIN");
+
+        showLogin();
+
+        setExtendedState(JFrame.MAXIMIZED_BOTH);
+        setVisible(true);
+    }
+
+    // ---------- UI Builders ----------
+    private JPanel buildLoginPanel() {
+        JPanel p = new JPanel(new GridBagLayout());
+        GridBagConstraints gbc = new GridBagConstraints();
+        gbc.insets = new Insets(8,8,8,8);
+        gbc.fill = GridBagConstraints.HORIZONTAL;
+
+        JLabel lbl = new JLabel("Recipe Manager — Login", SwingConstants.CENTER);
+        lbl.setFont(lbl.getFont().deriveFont(Font.BOLD, 22f));
+        gbc.gridx=0; gbc.gridy=0; gbc.gridwidth=2;
+        p.add(lbl, gbc);
+
+        gbc.gridwidth=1;
+        gbc.gridy=1; gbc.gridx=0; p.add(new JLabel("Username:"), gbc);
+        gbc.gridx=1; loginUserField = new JTextField(20); p.add(loginUserField, gbc);
+
+        gbc.gridy=2; gbc.gridx=0; p.add(new JLabel("Password:"), gbc);
+        gbc.gridx=1; loginPassField = new JPasswordField(20); p.add(loginPassField, gbc);
+
+        gbc.gridy=3; gbc.gridx=0;
+        JButton loginBtn = new JButton("Login");
+        loginBtn.addActionListener(e -> attemptLogin());
+        p.add(loginBtn, gbc);
+
+        gbc.gridx=1;
+        JButton gotoReg = new JButton("Create Account");
+        gotoReg.addActionListener(e -> showRegister());
+        p.add(gotoReg, gbc);
+
+        return p;
+    }
+
+    private JPanel buildRegisterPanel() {
+        JPanel p = new JPanel(new GridBagLayout());
+        GridBagConstraints gbc = new GridBagConstraints();
+        gbc.insets = new Insets(6,6,6,6);
+        gbc.fill = GridBagConstraints.HORIZONTAL;
+
+        JLabel title = new JLabel("Create Account", SwingConstants.CENTER);
+        title.setFont(title.getFont().deriveFont(Font.BOLD, 20f));
+        gbc.gridx=0; gbc.gridy=0; gbc.gridwidth=2;
+        p.add(title, gbc);
+        gbc.gridwidth=1;
+
+        gbc.gridy=1; gbc.gridx=0; p.add(new JLabel("Username:"), gbc);
+        gbc.gridx=1; regUserField = new JTextField(18); p.add(regUserField, gbc);
+
+        gbc.gridy=2; gbc.gridx=0; p.add(new JLabel("Password:"), gbc);
+        gbc.gridx=1; regPassField = new JPasswordField(18); p.add(regPassField, gbc);
+
+        gbc.gridy=3; gbc.gridx=0; p.add(new JLabel("Display name:"), gbc);
+        gbc.gridx=1; regDisplayField = new JTextField(18); p.add(regDisplayField, gbc);
+
+        gbc.gridy=4; gbc.gridx=0; p.add(new JLabel("Email:"), gbc);
+        gbc.gridx=1; regEmailField = new JTextField(18); p.add(regEmailField, gbc);
+
+        gbc.gridy=5; gbc.gridx=0; p.add(new JLabel("Full name:"), gbc);
+        gbc.gridx=1; regFullNameField = new JTextField(18); p.add(regFullNameField, gbc);
+
+        gbc.gridy=6; gbc.gridx=0; p.add(new JLabel("Date of birth (YYYY-MM-DD):"), gbc);
+        gbc.gridx=1; regDobField = new JTextField(18); p.add(regDobField, gbc);
+
+        gbc.gridy=7; gbc.gridx=0;
+        JButton createBtn = new JButton("Register");
+        createBtn.addActionListener(e -> attemptRegister());
+        p.add(createBtn, gbc);
+
+        gbc.gridx=1;
+        JButton backBtn = new JButton("Back to Login");
+        backBtn.addActionListener(e -> showLogin());
+        p.add(backBtn, gbc);
+
+        return p;
+    }
+
+    private JPanel buildMainPanel() {
+        JPanel p = new JPanel(new BorderLayout(8,8));
+
+        // Menu bar
+        JMenuBar menuBar = new JMenuBar();
+        JMenu recipesMenu = new JMenu("Recipes");
+        JMenuItem manageRecipes = new JMenuItem("Manage Recipes");
+        manageRecipes.addActionListener(e -> showMain());
+        recipesMenu.add(manageRecipes);
+
+        JMenu profileMenu = new JMenu("Profile");
+        JMenuItem openProfile = new JMenuItem("Open Profile");
+        openProfile.addActionListener(e -> openProfileDialog());
+        profileMenu.add(openProfile);
+
+        JMenu settingsMenu = new JMenu("Settings");
+        JMenuItem openSettings = new JMenuItem("Open Settings");
+        openSettings.addActionListener(e -> openSettingsDialog());
+        settingsMenu.add(openSettings);
+
+        JMenuItem logout = new JMenuItem("Logout");
+        logout.addActionListener(e -> { logout(); showLogin(); });
+
+        menuBar.add(recipesMenu);
+        menuBar.add(profileMenu);
+        menuBar.add(settingsMenu);
+        menuBar.add(Box.createHorizontalGlue());
+        menuBar.add(logout);
+        setJMenuBar(menuBar);
+
+        // Left: search (fixed) + recipe list
+        JPanel left = new JPanel(new BorderLayout(6,6));
+
+        // Fixed search panel using BorderLayout so text field gets space
+        JPanel searchPanel = new JPanel(new BorderLayout(6,6));
+        JLabel searchLabel = new JLabel("Search:");
+        liveSearchField = new JTextField();
+        liveSearchField.setPreferredSize(new Dimension(240, 28));
+        JButton clearBtn = new JButton("X");
+        clearBtn.setToolTipText("Clear search");
+
+        searchPanel.add(searchLabel, BorderLayout.WEST);
+        searchPanel.add(liveSearchField, BorderLayout.CENTER);
+        searchPanel.add(clearBtn, BorderLayout.EAST);
+        left.add(searchPanel, BorderLayout.NORTH);
+
+        // Live-search: DocumentListener will be attached below after list created
+
+        listModel = new DefaultListModel<>();
+        recipeJList = new JList<>(listModel);
+        recipeJList.setSelectionMode(ListSelectionModel.SINGLE_SELECTION);
+        JScrollPane listScroll = new JScrollPane(recipeJList);
+        left.add(listScroll, BorderLayout.CENTER);
+
+        p.add(left, BorderLayout.WEST);
+
+        // Center: recipe form
+        JPanel center = new JPanel(new GridLayout(5,1,6,6));
+        nameField = new JTextField();
+        categoryCombo = new JComboBox<>(categories.toArray(new String[0]));
+        ingredientsArea = new JTextArea(4,40);
+        instructionsArea = new JTextArea(6,40);
+
+        center.add(labeled("Recipe name:", nameField));
+        center.add(labeledWithComp("Category:", categoryCombo));
+        center.add(labeledWithComp("Ingredients (comma separated):", new JScrollPane(ingredientsArea)));
+        center.add(labeledWithComp("Instructions:", new JScrollPane(instructionsArea)));
+
+        p.add(center, BorderLayout.CENTER);
+
+        // Bottom: action buttons
+        JPanel bottom = new JPanel(new FlowLayout(FlowLayout.CENTER, 12,12));
+        JButton addBtn = new JButton("Add Recipe");
+        JButton viewBtn = new JButton("View Selected");
+        JButton editBtn = new JButton("Edit Selected");
+        JButton delBtn = new JButton("Delete Selected");
+        JButton refreshBtn = new JButton("Refresh List");
+        JButton logoutBtn = new JButton("Logout");
+
+        addBtn.addActionListener(e -> addRecipe());
+        viewBtn.addActionListener(e -> viewSelectedRecipe());
+        editBtn.addActionListener(e -> editSelectedRecipe());
+        delBtn.addActionListener(e -> deleteSelectedRecipe());
+        refreshBtn.addActionListener(e -> loadRecipesForCurrentUser());
+        logoutBtn.addActionListener(e -> { logout(); showLogin(); });
+
+        bottom.add(addBtn);
+        bottom.add(viewBtn);
+        bottom.add(editBtn);
+        bottom.add(delBtn);
+        bottom.add(refreshBtn);
+        bottom.add(logoutBtn);
+
+        p.add(bottom, BorderLayout.SOUTH);
+
+        // Live search behavior: filters list as user types
+        liveSearchField.getDocument().addDocumentListener(new DocumentListener() {
+            void filter() { liveFilterRecipes(liveSearchField.getText().trim()); }
+            @Override public void insertUpdate(DocumentEvent e) { filter(); }
+            @Override public void removeUpdate(DocumentEvent e) { filter(); }
+            @Override public void changedUpdate(DocumentEvent e) { filter(); }
+        });
+        clearBtn.addActionListener(e -> { liveSearchField.setText(""); loadRecipesForCurrentUser(); });
+
+        return p;
+    }
+
+    private JPanel labeled(String label, JComponent comp) {
+        JPanel p = new JPanel(new BorderLayout(4,4));
+        p.add(new JLabel(label), BorderLayout.NORTH);
+        p.add(comp, BorderLayout.CENTER);
+        return p;
+    }
+    private JPanel labeledWithComp(String label, JComponent comp) { return labeled(label, comp); }
+
+    // ---------- Authentication ----------
+    private void attemptLogin() {
+        String user = loginUserField.getText().trim();
+        String pass = new String(loginPassField.getPassword());
+        if (user.isEmpty() || pass.isEmpty()) {
+            showMessage("Enter username and password.");
+            return;
+        }
+        loadUsers();
+        if (!users.containsKey(user)) {
+            showMessage("User not found. Please register.");
+            return;
+        }
+        String[] d = users.get(user);
+        if (!d[0].equals(pass)) {
+            showMessage("Incorrect password.");
+            return;
+        }
+        currentUser = user;
+        currentDisplayName = d.length > 1 ? d[1] : user;
+        loadRecipesForCurrentUser();
+        showMain();
+    }
+
+    private void attemptRegister() {
+        String user = regUserField.getText().trim();
+        String pass = new String(regPassField.getPassword());
+        String display = regDisplayField.getText().trim();
+        String email = regEmailField.getText().trim();
+        String full = regFullNameField.getText().trim();
+        String dob = regDobField.getText().trim();
+        if (user.isEmpty() || pass.isEmpty()) {
+            showMessage("Please provide username and password.");
+            return;
+        }
+        loadUsers();
+        if (users.containsKey(user)) { showMessage("Username already exists."); return; }
+        if (display.isEmpty()) display = user;
+        users.put(user, new String[]{pass, display, email, full, dob});
+        saveUsers();
+        saveProfileDetails(user, display, email, full, dob);
+        showMessage("Account created. Please login.");
+        showLogin();
+    }
+
+    // ---------- Persistence: Users ----------
+    private void loadUsers() {
+        users.clear();
+        File f = new File(USERS_FILE);
+        if (!f.exists()) return;
+        try (BufferedReader br = new BufferedReader(new FileReader(f))) {
+            String line;
+            while ((line = br.readLine()) != null) {
+                String[] p = line.split(",", 6);
+                if (p.length >= 2) {
+                    String uname = p[0];
+                    String pass = p[1];
+                    String disp = p.length > 2 ? p[2] : uname;
+                    String email = p.length > 3 ? p[3] : "";
+                    String full = p.length > 4 ? p[4] : "";
+                    String dob = p.length > 5 ? p[5] : "";
+                    users.put(uname, new String[]{pass, disp, email, full, dob});
+                }
+            }
+        } catch (IOException ex) {
+            showMessage("Error loading users: " + ex.getMessage());
+        }
+    }
+
+    private void saveUsers() {
+        try (PrintWriter pw = new PrintWriter(new FileWriter(USERS_FILE))) {
+            for (Map.Entry<String, String[]> e : users.entrySet()) {
+                String uname = e.getKey();
+                String[] d = e.getValue();
+                String pass = d.length > 0 ? d[0] : "";
+                String disp = d.length > 1 ? d[1] : "";
+                String email = d.length > 2 ? d[2] : "";
+                String full = d.length > 3 ? d[3] : "";
+                String dob = d.length > 4 ? d[4] : "";
+                pw.println(uname + "," + pass + "," + esc(disp) + "," + esc(email) + "," + esc(full) + "," + esc(dob));
+            }
+        } catch (IOException ex) {
+            showMessage("Error saving users: " + ex.getMessage());
+        }
+    }
+
+    private String esc(String s) {
+        if (s == null) return "";
+        return s.replace(",", " "); // simple escaping to keep CSV safe
+    }
+
+    // ---------- Categories ----------
+    private void loadCategories() {
+        categories.clear();
+        Collections.addAll(categories, "Breakfast", "Lunch", "Dinner", "Dessert");
+        File f = new File(CATEGORIES_FILE);
+        if (!f.exists()) return;
+        try (BufferedReader br = new BufferedReader(new FileReader(f))) {
+            String line;
+            while ((line = br.readLine()) != null) {
+                line = line.trim();
+                if (!line.isEmpty() && !categories.contains(line)) categories.add(line);
+            }
+        } catch (IOException ex) {
+            showMessage("Error loading categories: " + ex.getMessage());
+        }
+    }
+    private void saveCategories() {
+        try (PrintWriter pw = new PrintWriter(new FileWriter(CATEGORIES_FILE))) {
+            for (String c : categories) pw.println(c);
+        } catch (IOException ex) { showMessage("Error saving categories: " + ex.getMessage()); }
+    }
+    private void addCategoryDialog() {
+        String newCat = JOptionPane.showInputDialog(this, "Enter new category:");
+        if (newCat == null) return;
+        newCat = newCat.trim();
+        if (newCat.isEmpty()) return;
+        if (categories.contains(newCat)) { showMessage("Category exists."); return; }
+        categories.add(newCat);
+        saveCategories();
+        if (categoryCombo != null) categoryCombo.addItem(newCat);
+        showMessage("Category added.");
+    }
+
+    // ---------- Recipes per user ----------
+    private void loadRecipesForCurrentUser() {
+        currentRecipes.clear();
+        if (listModel == null) listModel = new DefaultListModel<>();
+        listModel.clear();
+        if (currentUser == null) return;
+        File f = new File(RECIPES_FILE);
+        if (!f.exists()) return;
+        try (BufferedReader br = new BufferedReader(new FileReader(f))) {
+            String line;
+            while ((line = br.readLine()) != null) {
+                String[] p = line.split("\\|", 5);
+                if (p.length == 5) {
+                    String owner = p[0];
+                    if (owner.equals(currentUser)) {
+                        String name = p[1];
+                        String cat = p[2];
+                        String ingredients = p[3].replace("\\n", "\n");
+                        String instructions = p[4].replace("\\n", "\n");
+                        currentRecipes.put(name, new String[]{cat, ingredients, instructions});
+                    }
+                }
+            }
+        } catch (IOException ex) {
+            showMessage("Error loading recipes: " + ex.getMessage());
+        }
+        for (String name : currentRecipes.keySet()) listModel.addElement(name);
+        if (recipeJList != null) recipeJList.setModel(listModel);
+    }
+
+    private void saveRecipesForCurrentUser() {
+        java.util.List<String> otherLines = new ArrayList<>();
+        File f = new File(RECIPES_FILE);
+        if (f.exists()) {
+            try (BufferedReader br = new BufferedReader(new FileReader(f))) {
+                String line;
+                while ((line = br.readLine()) != null) {
+                    String[] p = line.split("\\|", 5);
+                    if (p.length == 5) {
+                        if (!p[0].equals(currentUser)) otherLines.add(line);
+                    }
+                }
+            } catch (IOException ignored) {}
+        }
+        try (PrintWriter pw = new PrintWriter(new FileWriter(RECIPES_FILE))) {
+            for (String l : otherLines) pw.println(l);
+            for (Map.Entry<String, String[]> e : currentRecipes.entrySet()) {
+                String name = e.getKey();
+                String[] d = e.getValue();
+                String ingEsc = d[1].replace("\n", "\\n");
+                String insEsc = d[2].replace("\n", "\\n");
+                pw.println(currentUser + "|" + name + "|" + d[0] + "|" + ingEsc + "|" + insEsc);
+            }
+        } catch (IOException ex) {
+            showMessage("Error saving recipes: " + ex.getMessage());
+        }
+    }
+
+    // ---------- Recipe operations ----------
+    private void addRecipe() {
+        if (currentUser == null) { showMessage("Not logged in."); return; }
+        String name = nameField.getText().trim();
+        if (name.isEmpty()) { showMessage("Recipe name required."); return; }
+        String category = (String) categoryCombo.getSelectedItem();
+        String ingredients = ingredientsArea.getText().trim();
+        String instructions = instructionsArea.getText().trim();
+        if (ingredients.isEmpty() || instructions.isEmpty()) { showMessage("Fill ingredients & instructions."); return; }
+        currentRecipes.put(name, new String[]{category, ingredients, instructions});
+        saveRecipesForCurrentUser();
+        loadRecipesForCurrentUser();
+        clearForm();
+    }
+
+    private void editSelectedRecipe() {
+        String sel = recipeJList.getSelectedValue();
+        if (sel == null) { showMessage("Select a recipe."); return; }
+        String[] d = currentRecipes.get(sel);
+        if (d == null) { showMessage("Recipe not found."); return; }
+        nameField.setText(sel);
+        categoryCombo.setSelectedItem(d[0]);
+        ingredientsArea.setText(d[1]);
+        instructionsArea.setText(d[2]);
+        // remove old - will be replaced on save
+        currentRecipes.remove(sel);
+        saveRecipesForCurrentUser();
+        loadRecipesForCurrentUser();
+    }
+
+    private void deleteSelectedRecipe() {
+        String sel = recipeJList.getSelectedValue();
+        if (sel == null) { showMessage("Select a recipe."); return; }
+        if (confirmDialogs) {
+            int c = JOptionPane.showConfirmDialog(this, "Delete '" + sel + "'?", "Confirm", JOptionPane.YES_NO_OPTION);
+            if (c != JOptionPane.YES_OPTION) return;
+        }
+        currentRecipes.remove(sel);
+        saveRecipesForCurrentUser();
+        loadRecipesForCurrentUser();
+    }
+
+    private void viewSelectedRecipe() {
+        String sel = recipeJList.getSelectedValue();
+        if (sel == null) { showMessage("Select a recipe."); return; }
+        String[] d = currentRecipes.get(sel);
+        if (d == null) return;
+        String msg = "Category: " + d[0] + "\n\nIngredients:\n" + d[1] + "\n\nInstructions:\n" + d[2];
+        JTextArea ta = new JTextArea(msg);
+        ta.setEditable(false); ta.setLineWrap(true); ta.setWrapStyleWord(true);
+        JScrollPane sp = new JScrollPane(ta);
+        sp.setPreferredSize(new Dimension(560,400));
+        JOptionPane.showMessageDialog(this, sp, sel, JOptionPane.INFORMATION_MESSAGE);
+    }
+
+    private void liveFilterRecipes(String q) {
+        q = q.toLowerCase();
+        listModel.clear();
+        for (String name : currentRecipes.keySet()) {
+            String[] d = currentRecipes.get(name);
+            if (name.toLowerCase().contains(q) || d[0].toLowerCase().contains(q) || d[1].toLowerCase().contains(q)) {
+                listModel.addElement(name);
+            }
+        }
+    }
+
+    private void clearForm() {
+        nameField.setText("");
+        ingredientsArea.setText("");
+        instructionsArea.setText("");
+        if (categoryCombo.getItemCount() > 0) categoryCombo.setSelectedIndex(0);
+    }
+
+    // ---------- Profile dialog ----------
+    private void openProfileDialog() {
+        if (currentUser == null) { showMessage("Not logged in."); return; }
+        String[] d = users.get(currentUser);
+        String display = d.length > 1 ? d[1] : currentUser;
+        String email = d.length > 2 ? d[2] : "";
+        String full = d.length > 3 ? d[3] : "";
+        String dob = d.length > 4 ? d[4] : "";
+
+        JDialog dlg = new JDialog(this, "Profile - " + display, true);
+        dlg.setSize(700, 460);
+        dlg.setLocationRelativeTo(this);
+        dlg.setLayout(new BorderLayout(8,8));
+
+        // Left: picture
+        JPanel left = new JPanel(new BorderLayout(6,6));
+        JLabel picLabel = new JLabel("", SwingConstants.CENTER);
+        picLabel.setPreferredSize(new Dimension(220,220));
+        loadProfileImageToLabel(currentUser, picLabel);
+        left.add(picLabel, BorderLayout.CENTER);
+
+        JButton uploadBtn = new JButton("Upload Picture");
+        uploadBtn.addActionListener(e -> {
+            JFileChooser chooser = new JFileChooser();
+            chooser.setFileFilter(new FileNameExtensionFilter("Image files", ImageIO.getReaderFileSuffixes()));
+            int res = chooser.showOpenDialog(dlg);
+            if (res == JFileChooser.APPROVE_OPTION) {
+                File sel = chooser.getSelectedFile();
+                try {
+                    BufferedImage img = ImageIO.read(sel);
+                    if (img == null) throw new IOException("Not an image");
+                    File out = new File(PROFILES_DIR, currentUser + ".jpg");
+                    ImageIO.write(img, "jpg", out);
+                    loadProfileImageToLabel(currentUser, picLabel);
+                    showMessage("Profile picture saved to " + out.getPath());
+                } catch (IOException ex) { showMessage("Image error: " + ex.getMessage()); }
+            }
+        });
+        left.add(uploadBtn, BorderLayout.SOUTH);
+
+        // Right: details
+        JPanel right = new JPanel(new GridBagLayout());
+        GridBagConstraints gbc = new GridBagConstraints(); gbc.insets = new Insets(6,6,6,6); gbc.fill = GridBagConstraints.HORIZONTAL;
+        gbc.gridx=0; gbc.gridy=0; gbc.gridwidth=2;
+        right.add(new JLabel("Profile Details", SwingConstants.CENTER), gbc);
+        gbc.gridwidth=1;
+        gbc.gridy=1; gbc.gridx=0; right.add(new JLabel("Username:"), gbc);
+        gbc.gridx=1; right.add(new JLabel(currentUser), gbc);
+
+        gbc.gridy=2; gbc.gridx=0; right.add(new JLabel("Display name:"), gbc);
+        JTextField displayField = new JTextField(display); gbc.gridx=1; right.add(displayField, gbc);
+
+        gbc.gridy=3; gbc.gridx=0; right.add(new JLabel("Email:"), gbc);
+        JTextField emailField = new JTextField(email); gbc.gridx=1; right.add(emailField, gbc);
+
+        gbc.gridy=4; gbc.gridx=0; right.add(new JLabel("Full name:"), gbc);
+        JTextField fullField = new JTextField(full); gbc.gridx=1; right.add(fullField, gbc);
+
+        gbc.gridy=5; gbc.gridx=0; right.add(new JLabel("Date of birth:"), gbc);
+        JTextField dobField = new JTextField(dob); gbc.gridx=1; right.add(dobField, gbc);
+
+        gbc.gridy=6; gbc.gridx=0; right.add(new JLabel("Old password:"), gbc);
+        JPasswordField oldPass = new JPasswordField(); gbc.gridx=1; right.add(oldPass, gbc);
+
+        gbc.gridy=7; gbc.gridx=0; right.add(new JLabel("New password:"), gbc);
+        JPasswordField newPass = new JPasswordField(); gbc.gridx=1; right.add(newPass, gbc);
+
+        gbc.gridy=8; gbc.gridx=0; gbc.gridwidth=2;
+        JPanel actions = new JPanel(new FlowLayout(FlowLayout.RIGHT));
+        JButton saveBtn = new JButton("Save");
+        JButton closeBtn = new JButton("Close");
+        JButton deleteAcc = new JButton("Delete Account");
+        actions.add(deleteAcc); actions.add(saveBtn); actions.add(closeBtn);
+        right.add(actions, gbc);
+
+        saveBtn.addActionListener(e -> {
+            String nd = displayField.getText().trim();
+            String ne = emailField.getText().trim();
+            String nf = fullField.getText().trim();
+            String ndob = dobField.getText().trim();
+            String oldp = new String(oldPass.getPassword());
+            String npw = new String(newPass.getPassword());
+            // password change
+            if (!oldp.isEmpty() || !npw.isEmpty()) {
+                String stored = users.get(currentUser)[0];
+                if (!stored.equals(oldp)) { showMessage("Old password incorrect."); return; }
+                if (npw.isEmpty()) { showMessage("New password empty."); return; }
+                users.put(currentUser, new String[]{npw, nd.isEmpty()?currentUser:nd, ne, nf, ndob});
+            } else {
+                users.put(currentUser, new String[]{ users.get(currentUser)[0], nd.isEmpty()?currentUser:nd, ne, nf, ndob});
+            }
+            saveUsers();
+            saveProfileDetails(currentUser, nd, ne, nf, ndob);
+            currentDisplayName = nd.isEmpty()?currentUser:nd;
+            showMessage("Profile saved.");
+        });
+
+        closeBtn.addActionListener(e -> dlg.dispose());
+
+        deleteAcc.addActionListener(e -> {
+            int c = JOptionPane.showConfirmDialog(dlg, "Delete account? This removes recipes and profile picture. Cannot undo.", "Confirm", JOptionPane.YES_NO_OPTION);
+            if (c != JOptionPane.YES_OPTION) return;
+            users.remove(currentUser);
+            saveUsers();
+            File pic = new File(PROFILES_DIR, currentUser + ".jpg");
+            if (pic.exists()) pic.delete();
+            removeUserRecipesFromFile(currentUser);
+            currentRecipes.clear();
+            listModel.clear();
+            currentUser = null; currentDisplayName = null;
+            showMessage("Account deleted.");
+            dlg.dispose();
+            showLogin();
+        });
+
+        dlg.add(left, BorderLayout.WEST);
+        dlg.add(right, BorderLayout.CENTER);
+        dlg.setVisible(true);
+    }
+
+    private void loadProfileImageToLabel(String username, JLabel label) {
+        File f = new File(PROFILES_DIR, username + ".jpg");
+        if (!f.exists()) { label.setIcon(null); label.setText("No Image"); return; }
+        try {
+            BufferedImage img = ImageIO.read(f);
+            Image scaled = img.getScaledInstance(220,220,Image.SCALE_SMOOTH);
+            label.setIcon(new ImageIcon(scaled));
+            label.setText("");
+        } catch (IOException ex) {
+            label.setIcon(null);
+            label.setText("Image error");
+        }
+    }
+
+    // SINGLE saveProfileDetails METHOD (only one present now)
+    private void saveProfileDetails(String username, String display, String email, String full, String dob) {
+        File out = new File("profile_" + username + ".txt");
+        try (PrintWriter pw = new PrintWriter(new FileWriter(out))) {
+            pw.println("displayName=" + (display == null ? "" : display));
+            pw.println("email=" + (email == null ? "" : email));
+            pw.println("fullName=" + (full == null ? "" : full));
+            pw.println("dob=" + (dob == null ? "" : dob));
+        } catch (IOException ex) { showMessage("Error saving profile: " + ex.getMessage()); }
+    }
+
+    // ---------- Settings ----------
+    private void openSettingsDialog() {
+        JDialog dlg = new JDialog(this, "Settings", true);
+        dlg.setSize(520,420);
+        dlg.setLocationRelativeTo(this);
+        dlg.setLayout(new GridBagLayout());
+        GridBagConstraints gbc = new GridBagConstraints(); gbc.insets = new Insets(8,8,8,8); gbc.fill = GridBagConstraints.HORIZONTAL;
+
+        gbc.gridx=0; gbc.gridy=0; dlg.add(new JLabel("Theme:"), gbc);
+        gbc.gridx=1;
+        JComboBox<String> themeBox = new JComboBox<>(new String[] {"Light","Dark","Custom Color"});
+        themeBox.setSelectedItem(theme);
+        dlg.add(themeBox, gbc);
+
+        gbc.gridx=0; gbc.gridy=1; dlg.add(new JLabel("Custom background:"), gbc);
+        gbc.gridx=1;
+        JPanel colorRow = new JPanel(new FlowLayout(FlowLayout.LEFT));
+        JButton pickColor = new JButton("Pick");
+        JLabel colorPreview = new JLabel("     "); colorPreview.setOpaque(true);
+        if (customBg != null) colorPreview.setBackground(customBg);
+        colorRow.add(pickColor); colorRow.add(colorPreview);
+        dlg.add(colorRow, gbc);
+
+        pickColor.addActionListener(e -> {
+            Color c = JColorChooser.showDialog(dlg, "Pick color", customBg == null ? Color.LIGHT_GRAY : customBg);
+            if (c != null) { customBg = c; colorPreview.setBackground(c); }
+        });
+
+        gbc.gridx=0; gbc.gridy=2; dlg.add(new JLabel("Confirm dialogs:"), gbc);
+        gbc.gridx=1;
+        JCheckBox confBox = new JCheckBox("Enable confirmations", confirmDialogs);
+        dlg.add(confBox, gbc);
+
+        gbc.gridx=0; gbc.gridy=3; dlg.add(new JLabel("Font size:"), gbc);
+        gbc.gridx=1;
+        JComboBox<Integer> fontBox = new JComboBox<>(new Integer[]{12,14,16,18,20});
+        fontBox.setSelectedItem(fontSize);
+        dlg.add(fontBox, gbc);
+
+        gbc.gridx=0; gbc.gridy=4; gbc.gridwidth=2;
+        JButton exportBtn = new JButton("Export my recipes to file");
+        dlg.add(exportBtn, gbc);
+        exportBtn.addActionListener(e -> exportRecipesToFile());
+
+        gbc.gridy=5;
+        JButton clearAllBtn = new JButton("Clear all app data (users, recipes, profiles)");
+        dlg.add(clearAllBtn, gbc);
+        clearAllBtn.addActionListener(e -> {
+            int c = JOptionPane.showConfirmDialog(dlg, "Delete ALL data? This cannot be undone.", "Confirm", JOptionPane.YES_NO_OPTION);
+            if (c != JOptionPane.YES_OPTION) return;
+            new File(USERS_FILE).delete();
+            new File(RECIPES_FILE).delete();
+            new File(CATEGORIES_FILE).delete();
+            File dir = new File(PROFILES_DIR);
+            if (dir.exists() && dir.isDirectory()) {
+                for (File ff : dir.listFiles()) ff.delete();
+            }
+            users.clear();
+            currentRecipes.clear();
+            listModel.clear();
+            showMessage("All data cleared. Returning to login.");
+            dlg.dispose();
+            showLogin();
+        });
+
+        gbc.gridy=6;
+        JPanel actions = new JPanel(new FlowLayout(FlowLayout.RIGHT));
+        JButton saveBtn = new JButton("Save"); JButton closeBtn = new JButton("Close");
+        actions.add(saveBtn); actions.add(closeBtn);
+        dlg.add(actions, gbc);
+
+        saveBtn.addActionListener(e -> {
+            theme = (String) themeBox.getSelectedItem();
+            confirmDialogs = confBox.isSelected();
+            fontSize = (Integer) fontBox.getSelectedItem();
+            saveSettings();
+            applySettings();
+            showMessage("Settings saved.");
+        });
+
+        closeBtn.addActionListener(e -> dlg.dispose());
+
+        dlg.setVisible(true);
+    }
+
+    private void applySettings() {
+        setFontSize(this.getContentPane(), fontSize);
+        if ("Dark".equals(theme)) applyTheme(getContentPane(), Color.DARK_GRAY, Color.WHITE);
+        else if ("Light".equals(theme)) applyTheme(getContentPane(), null, null);
+        else if ("Custom Color".equals(theme) && customBg != null) applyTheme(getContentPane(), customBg, Color.BLACK);
+        SwingUtilities.updateComponentTreeUI(this);
+    }
+
+    private void setFontSize(Component comp, int size) {
+        Font f = comp.getFont();
+        if (f != null) comp.setFont(new Font(f.getName(), f.getStyle(), size));
+        if (comp instanceof Container) for (Component c : ((Container) comp).getComponents()) setFontSize(c, size);
+    }
+    private void applyTheme(Component comp, Color bg, Color fg) {
+        if (bg != null) comp.setBackground(bg); else comp.setBackground(null);
+        if (fg != null) comp.setForeground(fg); else comp.setForeground(null);
+        if (comp instanceof Container) for (Component c : ((Container) comp).getComponents()) applyTheme(c, bg, fg);
+    }
+
+    private void loadSettings() {
+        File f = new File(SETTINGS_FILE);
+        if (!f.exists()) return;
+        try (BufferedReader br = new BufferedReader(new FileReader(f))) {
+            String line;
+            while ((line = br.readLine()) != null) {
+                String[] p = line.split("=",2);
+                if (p.length != 2) continue;
+                switch (p[0]) {
+                    case "confirm": confirmDialogs = Boolean.parseBoolean(p[1]); break;
+                    case "theme": theme = p[1]; break;
+                    case "fontSize": try { fontSize = Integer.parseInt(p[1]); } catch(Exception ex) {} break;
+                    case "customBg":
+                        try { String[] rgb = p[1].split(","); customBg = new Color(Integer.parseInt(rgb[0]), Integer.parseInt(rgb[1]), Integer.parseInt(rgb[2])); } catch(Exception ex) { customBg = null; }
+                        break;
+                }
+            }
+        } catch (IOException ignored) {}
+    }
+    private void saveSettings() {
+        try (PrintWriter pw = new PrintWriter(new FileWriter(SETTINGS_FILE))) {
+            pw.println("confirm=" + confirmDialogs);
+            pw.println("theme=" + theme);
+            pw.println("fontSize=" + fontSize);
+            if (customBg != null) pw.println("customBg=" + customBg.getRed() + "," + customBg.getGreen() + "," + customBg.getBlue());
+        } catch (IOException ex) { showMessage("Error saving settings: " + ex.getMessage()); }
+    }
+
+    // ---------- Utility helpers ----------
+    private void showMain() {
+        // ensure category combo updated
+        categoryCombo.removeAllItems();
+        for (String c : categories) categoryCombo.addItem(c);
+        CardLayout cl = (CardLayout) getContentPane().getLayout();
+        cl.show(getContentPane(), "MAIN");
+        loadRecipesForCurrentUser();
+        applySettings();
+    }
+    private void showLogin() { CardLayout cl = (CardLayout)getContentPane().getLayout(); cl.show(getContentPane(), "LOGIN"); }
+    private void showRegister() { CardLayout cl = (CardLayout)getContentPane().getLayout(); cl.show(getContentPane(), "REGISTER"); }
+
+    private void logout() {
+        currentUser = null; currentDisplayName = null;
+        currentRecipes.clear();
+        if (listModel != null) listModel.clear();
+    }
+
+    private void showMessage(String s) { JOptionPane.showMessageDialog(this, s); }
+
+    private void removeUserRecipesFromFile(String username) {
+        File f = new File(RECIPES_FILE);
+        if (!f.exists()) return;
+        File tmp = new File(RECIPES_FILE + ".tmp");
+        try (BufferedReader br = new BufferedReader(new FileReader(f));
+             PrintWriter pw = new PrintWriter(new FileWriter(tmp))) {
+            String line;
+            while ((line = br.readLine()) != null) {
+                String[] p = line.split("\\|",5);
+                if (p.length == 5) {
+                    if (!p[0].equals(username)) pw.println(line);
+                }
+            }
+        } catch (IOException ex) { showMessage("Error removing recipes: " + ex.getMessage()); return; }
+        f.delete();
+        tmp.renameTo(f);
+    }
+
+    private void exportRecipesToFile() {
+        if (currentUser == null) { showMessage("Not logged in."); return; }
+        File out = new File("export_" + currentUser + ".txt");
+        try (PrintWriter pw = new PrintWriter(new FileWriter(out))) {
+            for (Map.Entry<String, String[]> e : currentRecipes.entrySet()) {
+                String name = e.getKey();
+                String[] d = e.getValue();
+                pw.println("=== " + name + " (" + d[0] + ") ===");
+                pw.println("Ingredients:");
+                pw.println(d[1]);
+                pw.println("Instructions:");
+                pw.println(d[2]);
+                pw.println();
+            }
+            showMessage("Exported to " + out.getAbsolutePath());
+        } catch (IOException ex) { showMessage("Export error: " + ex.getMessage()); }
+    }
+
+    // ---------- Main ----------
+    public static void main(String[] args) {
+        SwingUtilities.invokeLater(() -> new RecipeManagerApp());
+    }
+}
