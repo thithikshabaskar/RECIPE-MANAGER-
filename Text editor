@@ -1,0 +1,159 @@
+#include <stdio.h>
+#include <stdlib.h>
+
+// Node for doubly linked list
+typedef struct Node {
+    char data;
+    struct Node *prev, *next;
+} Node;
+
+// Stack node for undo
+typedef struct Stack {
+    char data;
+    int operation; // 1 = insert, 2 = delete
+    struct Stack *next;
+} Stack;
+
+Node *head = NULL;
+Stack *top = NULL;
+
+// ---------------- STACK FUNCTIONS ----------------
+void push(char data, int operation) {
+    Stack *newNode = (Stack*)malloc(sizeof(Stack));
+    newNode->data = data;
+    newNode->operation = operation;
+    newNode->next = top;
+    top = newNode;
+}
+
+Stack* pop() {
+    if (top == NULL) return NULL;
+    Stack *temp = top;
+    top = top->next;
+    return temp;
+}
+
+// ---------------- TEXT OPERATIONS ----------------
+void insert_char(char ch) {
+    Node *newNode = (Node*)malloc(sizeof(Node));
+    newNode->data = ch;
+    newNode->next = NULL;
+
+    if (head == NULL) {
+        newNode->prev = NULL;
+        head = newNode;
+    } else {
+        Node *temp = head;
+        while (temp->next != NULL)
+            temp = temp->next;
+
+        temp->next = newNode;
+        newNode->prev = temp;
+    }
+
+    push(ch, 1); // record insert
+}
+
+void delete_char() {
+    if (head == NULL) {
+        printf("Nothing to delete!\n");
+        return;
+    }
+
+    Node *temp = head;
+
+    // move to last node
+    while (temp->next != NULL)
+        temp = temp->next;
+
+    char deleted = temp->data;
+
+    if (temp->prev == NULL) {
+        head = NULL;
+    } else {
+        temp->prev->next = NULL;
+    }
+
+    free(temp);
+
+    push(deleted, 2); // record delete
+}
+
+// ---------------- DISPLAY ----------------
+void display() {
+    Node *temp = head;
+    printf("Text: ");
+    while (temp != NULL) {
+        printf("%c", temp->data);
+        temp = temp->next;
+    }
+    printf("\n");
+}
+
+// ---------------- UNDO ----------------
+void undo() {
+    Stack *last = pop();
+
+    if (last == NULL) {
+        printf("Nothing to undo!\n");
+        return;
+    }
+
+    if (last->operation == 1) {
+        // undo insert → delete last char
+        delete_char();
+        pop(); // remove extra push from delete
+    } else if (last->operation == 2) {
+        // undo delete → insert char back
+        insert_char(last->data);
+        pop(); // remove extra push from insert
+    }
+
+    free(last);
+}
+
+// ---------------- MAIN ----------------
+int main() {
+    int choice;
+    char ch;
+
+    while (1) {
+        printf("\n--- TEXT EDITOR MENU ---\n");
+        printf("1. Insert Character\n");
+        printf("2. Delete Character\n");
+        printf("3. Display Text\n");
+        printf("4. Undo\n");
+        printf("5. Exit\n");
+
+        printf("Enter choice: ");
+        scanf("%d", &choice);
+
+        switch (choice) {
+            case 1:
+                printf("Enter character: ");
+                scanf(" %c", &ch);
+                insert_char(ch);
+                break;
+
+            case 2:
+                delete_char();
+                break;
+
+            case 3:
+                display();
+                break;
+
+            case 4:
+                undo();
+                break;
+
+            case 5:
+                exit(0);
+
+            default:
+                printf("Invalid choice!\n");
+        }
+    }
+
+    return 0;
+}
