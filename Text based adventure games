@@ -1,0 +1,166 @@
+import random
+
+# Player stats
+player = {
+    "health": 100,
+    "inventory": [],
+    "alive": True
+}
+
+def show_status():
+    print("\n--- STATUS ---")
+    print("Health:", player["health"])
+    print("Inventory:", player["inventory"])
+    print("--------------\n")
+
+def game_over():
+    print("\n💀 Game Over!")
+    player["alive"] = False
+
+def victory():
+    print("\n You Win the Game!")
+    player["alive"] = False
+
+def start():
+    print(" Welcome to the Adventure Game!")
+    print("You are lost in a mysterious land.")
+    forest()
+
+# ---------------- FOREST ----------------
+def forest():
+    while player["alive"]:
+        show_status()
+        print("You are in a forest.")
+        print("1. Go to cave")
+        print("2. Go to river")
+        print("3. Search area")
+
+        choice = input("Choose: ")
+
+        if choice == "1":
+            cave()
+        elif choice == "2":
+            river()
+        elif choice == "3":
+            find_item()
+        else:
+            print("Invalid choice!")
+
+# ---------------- FIND ITEM ----------------
+def find_item():
+    items = ["sword", "potion", "shield", "nothing"]
+    found = random.choice(items)
+
+    if found == "nothing":
+        print("You found nothing.")
+    else:
+        print(f"You found a {found}!")
+        player["inventory"].append(found)
+
+# ---------------- RIVER ----------------
+def river():
+    show_status()
+    print("You reached a river.")
+    print("1. Swim across")
+    print("2. Go back")
+
+    choice = input("Choose: ")
+
+    if choice == "1":
+        if "shield" in player["inventory"]:
+            print("You used shield and crossed safely.")
+            treasure()
+        else:
+            print("Strong current! You lost health.")
+            player["health"] -= 30
+            if player["health"] <= 0:
+                game_over()
+    elif choice == "2":
+        return
+    else:
+        print("Invalid choice!")
+
+# ---------------- CAVE ----------------
+def cave():
+    show_status()
+    print("You entered a dark cave.")
+    enemy_health = 50
+
+    while enemy_health > 0 and player["alive"]:
+        print("\nA monster appears!")
+        print("1. Attack")
+        print("2. Use potion")
+        print("3. Run")
+
+        choice = input("Choose: ")
+
+        if choice == "1":
+            if "sword" in player["inventory"]:
+                damage = random.randint(15, 30)
+            else:
+                damage = random.randint(5, 10)
+
+            enemy_health -= damage
+            print(f"You dealt {damage} damage!")
+
+        elif choice == "2":
+            if "potion" in player["inventory"]:
+                print("You used a potion! +30 health")
+                player["health"] += 30
+                player["inventory"].remove("potion")
+            else:
+                print("No potion!")
+
+        elif choice == "3":
+            print("You escaped!")
+            return
+        else:
+            print("Invalid choice!")
+            continue
+
+        # Enemy attacks
+        if enemy_health > 0:
+            damage = random.randint(10, 20)
+            player["health"] -= damage
+            print(f"Monster hits you for {damage} damage!")
+
+            if player["health"] <= 0:
+                game_over()
+                return
+
+    if player["alive"]:
+        print("You defeated the monster!")
+        treasure()
+
+# ---------------- TREASURE ----------------
+def treasure():
+    show_status()
+    print("You found a treasure room!")
+    print("1. Open treasure")
+    print("2. Leave it")
+
+    choice = input("Choose: ")
+
+    if choice == "1":
+        if "key" in player["inventory"]:
+            print("You unlocked the treasure!")
+            victory()
+        else:
+            print("It's locked! You need a key.")
+            print("A trap hits you!")
+            player["health"] -= 40
+            if player["health"] <= 0:
+                game_over()
+    elif choice == "2":
+        print("You walk away safely.")
+    else:
+        print("Invalid choice!")
+
+# ---------------- SECRET KEY EVENT ----------------
+def hidden_event():
+    if random.random() < 0.3:
+        print("You found a hidden key!")
+        player["inventory"].append("key")
+
+# Start game
+start()
